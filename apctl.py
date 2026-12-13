@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Command line front end for the 磊科 MG1200AC CGI API.
+
+Examples
+--------
+    export NC_HOST=192.168.0.1 NC_USER=guest NC_PASS=secret
+
+    ./apctl.py show
+    ./apctl.py set --port 2.4 --channel 1
+    ./apctl.py set --port 5G --channel 36 --width 80
+    ./apctl.py best --port 5G
+    ./apctl.py raw /router/lan_show.cgi
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+from mg1200ac import APIError, AP, WIDTH_CODES
+
+WIDTH_BY_CODE = {
+    "2.4": {"4": "auto", "2": "20", "3": "40"},
+    "5": {"6": "auto", "2": "20", "3": "40", "5": "80"},
+}
+MODE_BY_CODE = {
+    "2.4": {"0": "802.11b", "1": "802.11g", "7": "802.11n", "2": "802.11b+g",
+            "9": "802.11g+n", "10": "802.11b+g+n"},
+    "5": {"5": "802.11a", "7": "802.11n", "4": "802.11a+n", "25": "802.11a+n+ac"},
+}
+
+
+def connect(args) -> AP:
+    host = args.host or os.environ.get("NC_HOST")
+    user = args.user or os.environ.get("NC_USER")
+    password = args.password or os.environ.get("NC_PASS")
+    missing = [n for n, v in (("--host/NC_HOST", host), ("-u/NC_USER", user),
+                              ("-p/NC_PASS", password)) if not v]
+    if missing:
+        sys.exit("missing: " + ", ".join(missing))
+    return AP(host, user, password)
+
+
+def band_of(port: str) -> str:
+    return "5" if port.strip().lower().startswith("5") else "2.4"
+
+
+def print_row(label, cfg):
+    band = band_of(label)
+    ch = cfg.get("status_channel_num", cfg.get("channel_num"))
+    configured = cfg.get("channel_num")
+    width = WIDTH_BY_CODE[band].get(cfg.get("channel_width"), cfg.get("channel_width"))
+    mode = MODE_BY_CODE[band].get(cfg.get("radio_criterion"), cfg.get("radio_criterion"))
+    print(f"{label:<5} SSID={cfg.get('AP_SSID')!r:<22} ch={ch:<4} "
+          f"(设置={'自动' if configured == '0' else configured})  "
+          f"带宽={width:<4} 模式={mode:<12} 开启={cfg.get('wire_enable')} "
+          f"WPS={cfg.get('wps_enable')}")
+
+
+def cmd_show(ap: AP, args):
+    out = {}
+    for port in ("2.4", "5G"):
+        cfg = ap.show(port)
+        out[port] = cfg
+        if not args.json:
+            print_row(port, cfg)
+    if args.json:
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+
+
+def cmd_set(ap: AP, args):
+    kwargs = {}
+    if args.channel is not None:
+        kwargs["channel"] = args.channel
+    if args.width is not None:
+        kwargs["width"] = args.width
+    if args.ssid is not None:
+        kwargs["ssid"] = args.ssid
+    if args.mode is not None:
+        kwargs["mode"] = args.mode
+    if args.broadcast is not None:
+        kwargs["broadcast"] = args.broadcast == "on"
+    if not kwargs:
+        sys.exit("nothing to change: pass --channel/--width/--ssid/--mode/--broadcast")
+    before = ap.show(args.port)
+    print("before:", {k: before[k] for k in ("channel_num", "status_channel_num",
+                                              "channel_width", "AP_SSID")})
+    after = ap.set_wifi(args.port, settle=args.settle, **kwargs)
+    print("after :", {k: after[k] for k in ("channel_num", "status_channel_num",
+                                            "channel_width", "AP_SSID")})
+    print_row(args.port, after)
+
+
+def cmd_best(ap: AP, args):
+    band = band_of(args.port)
+    width = None
+    if args.width:
+        width = WIDTH_CODES[band].get(args.width, args.width)
+    res = ap.best_channel(args.port, width)
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    print("\n提示：设备只是给出建议，不会自动应用；用 apctl.py set 落盘。")
+
+
+def cmd_raw(ap: AP, args):
+    params = {}
+    for item in args.param or []:
+        if "=" not in item:
+            sys.exit(f"--param needs k=v, got {item!r}")
+        k, v = item.split("=", 1)
+        params[k] = v
+    print(json.dumps(ap.call(args.cgi, params or None), ensure_ascii=False, indent=2))
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description="磊科 MG1200AC WiFi 配置工具")
+    p.add_argument("--host", help="设备地址，如 192.168.0.1（或 NC_HOST）")
+    p.add_argument("-u", "--user", help="登录用户名（或 NC_USER）")
+    p.add_argument("-p", "--password", help="登录密码（或 NC_PASS，推荐用环境变量）")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sp = sub.add_parser("show", help="查看 2.4G / 5G 当前配置")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(func=cmd_show)
+
+    sp = sub.add_parser("set", help="修改配置（只改你指定的字段）")
+    sp.add_argument("--port", default="2.4", choices=["2.4", "2.4G", "5", "5G"])
+    sp.add_argument("--channel", help="信道号，0=自动")
+    sp.add_argument("--width", choices=["auto", "20", "40", "80"], help="频道带宽")
+    sp.add_argument("--ssid")
+    sp.add_argument("--mode", help="802.11 模式，如 802.11a+n+ac / 802.11b+g+n")
+    sp.add_argument("--broadcast", choices=["on", "off"], help="是否隐藏 SSID")
+    sp.add_argument("--settle", type=float, default=8.0, help="改完等待秒数再校验")
+    sp.set_defaults(func=cmd_set)
+
+    sp = sub.add_parser("best", help="让设备自己扫一遍，给出建议信道（不会自动应用）")
+    sp.add_argument("--port", default="5G", choices=["2.4", "2.4G", "5", "5G"])
+    sp.add_argument("--width", choices=["auto", "20", "40", "80"])
+    sp.set_defaults(func=cmd_best)
+
+    sp = sub.add_parser("raw", help="直接调用任意 CGI")
+    sp.add_argument("cgi")
+    sp.add_argument("--param", action="append", metavar="k=v")
+    sp.set_defaults(func=cmd_raw)
+
+    args = p.parse_args(argv)
+    try:
+        ap = connect(args)
+        args.func(ap, args)
+    except APIError as e:
+        sys.exit(f"设备返回错误: {e}")
+    except OSError as e:
+        sys.exit(f"连不上设备: {e}")
+
+
+if __name__ == "__main__":
+    main()
