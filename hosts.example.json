@@ -1,0 +1,14 @@
+{
+  "example-1": {
+    "host": "192.168.0.1",
+    "user": "guest",
+    "password": "改我",
+    "note": "主 AP"
+  },
+  "example-2": {
+    "host": "192.168.0.2",
+    "user": "useradmin",
+    "password": "改我",
+    "note": "桥接 AP"
+  }
+}

@@ -22,6 +22,11 @@ import sys
 
 from mg1200ac import APIError, AP, WIDTH_CODES
 
+#: 本地设备表（不进版本库）。格式见 hosts.example.json。
+HOSTS_FILE = os.environ.get("NC_HOSTS") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "hosts.local.json"
+)
+
 WIDTH_BY_CODE = {
     "2.4": {"4": "auto", "2": "20", "3": "40"},
     "5": {"6": "auto", "2": "20", "3": "40", "5": "80"},
@@ -33,7 +38,26 @@ MODE_BY_CODE = {
 }
 
 
+def load_hosts() -> dict:
+    try:
+        with open(HOSTS_FILE, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
+        return {}
+    except json.JSONDecodeError as e:
+        sys.exit(f"{HOSTS_FILE} 不是合法 JSON: {e}")
+    return {k: v for k, v in data.items() if isinstance(v, dict)}
+
+
 def connect(args) -> AP:
+    ap_name = args.ap or os.environ.get("NC_AP")
+    if ap_name:
+        hosts = load_hosts()
+        if ap_name not in hosts:
+            known = ", ".join(sorted(hosts)) or "（空）"
+            sys.exit(f"未知设备 {ap_name!r}；{HOSTS_FILE} 里只有: {known}")
+        entry = hosts[ap_name]
+        return AP(entry["host"], entry["user"], entry["password"])
     host = args.host or os.environ.get("NC_HOST")
     user = args.user or os.environ.get("NC_USER")
     password = args.password or os.environ.get("NC_PASS")
@@ -114,8 +138,20 @@ def cmd_raw(ap: AP, args):
     print(json.dumps(ap.call(args.cgi, params or None), ensure_ascii=False, indent=2))
 
 
+def cmd_hosts(args):
+    hosts = load_hosts()
+    if not hosts:
+        sys.exit(f"没有设备表: {HOSTS_FILE}\n照着 hosts.example.json 建一个即可")
+    width = max(len(k) for k in hosts)
+    print(f"{'别名':<{width}}  {'地址':<16} {'用户':<12} 备注")
+    for name, e in sorted(hosts.items()):
+        print(f"{name:<{width}}  {e.get('host',''):<16} {e.get('user',''):<12} {e.get('note','')}")
+    print(f"\n(来自 {HOSTS_FILE}，密码不显示)")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description="磊科 MG1200AC WiFi 配置工具")
+    p.add_argument("--ap", help=f"设备别名（见 {os.path.basename(HOSTS_FILE)}）")
     p.add_argument("--host", help="设备地址，如 192.168.0.1（或 NC_HOST）")
     p.add_argument("-u", "--user", help="登录用户名（或 NC_USER）")
     p.add_argument("-p", "--password", help="登录密码（或 NC_PASS，推荐用环境变量）")
@@ -145,7 +181,13 @@ def main(argv=None):
     sp.add_argument("--param", action="append", metavar="k=v")
     sp.set_defaults(func=cmd_raw)
 
+    sp = sub.add_parser("hosts", help="列出本地设备别名（不含密码）")
+    sp.set_defaults(func=None)
+
     args = p.parse_args(argv)
+    if args.cmd == "hosts":
+        cmd_hosts(args)
+        return
     try:
         ap = connect(args)
         args.func(ap, args)

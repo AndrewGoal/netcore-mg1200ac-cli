@@ -43,6 +43,39 @@ export NC_USER=guest
 export NC_PASS='你的密码'
 ```
 
+### 多设备别名（推荐）
+
+家里不止一台时，把设备写进 `hosts.local.json`（已被 `.gitignore` 排除，不会进版本库）：
+
+```json
+{
+  "keting-leike": {
+    "host": "192.168.0.1",
+    "user": "guest",
+    "password": "密码",
+    "note": "主 AP"
+  },
+  "woshi-leike": {
+    "host": "192.168.0.2",
+    "user": "useradmin",
+    "password": "密码",
+    "note": "桥接 AP"
+  }
+}
+```
+
+然后：
+
+```bash
+./apctl.py hosts                        # 列别名（不显示密码）
+./apctl.py --ap keting-leike show       # 一键查看
+./apctl.py --ap woshi-leike set --port 5G --channel 149
+NC_AP=keting-leike ./apctl.py show      # 也可以用环境变量指定默认设备
+```
+
+`hosts.local.json` 默认与脚本同目录，可用 `NC_HOSTS=/path/to/file` 覆盖；
+格式参考 [hosts.example.json](hosts.example.json)。建议 `chmod 600`。
+
 ### 查看配置
 
 ```bash
