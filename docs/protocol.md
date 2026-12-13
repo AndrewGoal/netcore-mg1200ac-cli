@@ -153,7 +153,9 @@ need_reboot        0
   设备侧似乎不主动踢，但重新登录会顶掉旧会话。
 - 网页保存时会先调 `wire_bas_ap_set.cgi` 再调 `wireless_sec_set.cgi`
   （后者带 `wpa_key = AES(密码)`）。本工具只调前者，所以不会动密码。
-- 「智能优化无线」= 调 `wireless_get_best_channel.cgi`，把结果填进表单，
-  不点确定不会生效；当前设置是"自动"时它连表单都不改，只把选项文字改成
-  `自动（信道 N）`。
+- 「智能优化无线」= 调 `wireless_get_best_channel.cgi`，**这个接口不是只读的**：
+  它会扫描并把结果**直接写进 `channel_num`**（必要时还有 `channel_width`），
+  只是射频晚一点才生效。实测设置 ch11 后调用一次，`channel_num` 立刻变成扫描给出的 1，
+  而 `status_channel_num` 仍是 11，过一阵射频才真的跳过去。
+  本工具默认调用后立刻把原值写回（`best_channel(..., restore=True)`）。
 - 设备时间默认停在 `2013-12-21 12:00:00`（没对时），不影响接口。

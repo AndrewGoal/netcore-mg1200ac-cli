@@ -101,15 +101,20 @@ NC_AP=keting-leike ./apctl.py show      # 也可以用环境变量指定默认�
 {
   "best_channel": "149",
   "best_sideband": "0",
-  "best_bandwidth": "5"
+  "best_bandwidth": "5",
+  "_restored": {"channel_num": "36", "channel_width": "5"}
 }
 ```
 
-这就是网页上的「智能优化无线」。注意：
+这就是网页上的「智能优化无线」。两个坑：
 
-- 它只是**建议**，不会自动应用，要自己 `set`
-- 扫描期间该频段的业务会短暂中断（实测 30 秒左右），同名 SSID 的设备可能趁机漫游到另一个频段且不回切
-- 自动带宽/信道会让设备自己跳来跳去，家里邻居稳定的话建议固定，理由见 [docs/wifi-tuning.md](docs/wifi-tuning.md)
+- **它会把建议直接写进配置**（`channel_num`），不是只给个建议。所以本工具默认在
+  调用后自动把原值写回，输出里的 `_restored` 就是这次还原的内容；
+  真想采纳建议就加 `--apply`。
+- 扫描期间该频段业务会短暂中断（实测 30 秒左右）。同名 SSID 下，客户端可能趁机
+  漫游到另一个频段，且不会自动回切。
+- 自动带宽/信道会让设备自己跳来跳去，家里邻居稳定的话建议固定，理由见
+  [docs/wifi-tuning.md](docs/wifi-tuning.md)
 
 ### 调任意 CGI
 

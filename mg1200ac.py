@@ -196,21 +196,40 @@ class AP:
             {"network_mode": "999", "port_id": PORTS[band], "ap_id": "0"},
         )
 
-    def best_channel(self, port: str = "5G", width: str | None = None) -> dict:
+    def best_channel(
+        self, port: str = "5G", width: str | None = None, restore: bool = True, settle: float = 8.0
+    ) -> dict:
         """Run the device's own channel scan ("智能优化无线").
 
+        Warning: the CGI does **not** only return a suggestion. It persists the
+        scanned channel into ``channel_num`` (and possibly ``channel_width``),
+        which the radio applies later. With ``restore=True`` the previous
+        settings are written back, so the call is read-only from the caller's
+        point of view.
+
         Returns ``{"best_channel": str, "best_bandwidth": str, ...}``.
-        The device leaves the radio busy for a few seconds while scanning.
         """
         band = _norm(port)
+        before = self.show(band)
         if width is None:
-            width = self.show(band).get("channel_width", WIDTH_CODES[band]["auto"])
+            width = before.get("channel_width", WIDTH_CODES[band]["auto"])
         width = str(width)
         width = WIDTH_CODES[band].get(width, width)
-        return self._json(
+        res = self._json(
             "/router/wireless_get_best_channel.cgi",
             {"port_id": PORTS[band], "channel_width": width},
         )
+        if not restore:
+            return res
+
+        after = self.show(band)
+        old_ch, old_w = before.get("channel_num"), before.get("channel_width")
+        if after.get("channel_num") != old_ch or after.get("channel_width") != old_w:
+            self.set_wifi(band, channel=old_ch, width=old_w, settle=settle)
+            res["_restored"] = {"channel_num": old_ch, "channel_width": old_w}
+        else:
+            res["_restored"] = None
+        return res
 
     def set_wifi(
         self,

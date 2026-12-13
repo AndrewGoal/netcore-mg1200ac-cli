@@ -123,9 +123,15 @@ def cmd_best(ap: AP, args):
     width = None
     if args.width:
         width = WIDTH_CODES[band].get(args.width, args.width)
-    res = ap.best_channel(args.port, width)
+    res = ap.best_channel(args.port, width, restore=not args.apply)
     print(json.dumps(res, ensure_ascii=False, indent=2))
-    print("\n提示：设备只是给出建议，不会自动应用；用 apctl.py set 落盘。")
+    if args.apply:
+        print("\n已按建议落盘（--apply）。")
+    elif res.get("_restored"):
+        print("\n设备会把扫描结果直接写进配置，刚才已还原为 "
+              f"{res['_restored']['channel_num']}。想采用建议就加 --apply。")
+    else:
+        print("\n配置未变动。想采用建议就加 --apply。")
 
 
 def cmd_raw(ap: AP, args):
@@ -171,9 +177,11 @@ def main(argv=None):
     sp.add_argument("--settle", type=float, default=8.0, help="改完等待秒数再校验")
     sp.set_defaults(func=cmd_set)
 
-    sp = sub.add_parser("best", help="让设备自己扫一遍，给出建议信道（不会自动应用）")
+    sp = sub.add_parser("best", help="让设备扫一遍给建议信道（默认只读，会自动还原配置）")
     sp.add_argument("--port", default="5G", choices=["2.4", "2.4G", "5", "5G"])
     sp.add_argument("--width", choices=["auto", "20", "40", "80"])
+    sp.add_argument("--apply", action="store_true",
+                    help="采用建议（注意：设备本来就会把建议写进配置，这个开关只是不还原）")
     sp.set_defaults(func=cmd_best)
 
     sp = sub.add_parser("raw", help="直接调用任意 CGI")
